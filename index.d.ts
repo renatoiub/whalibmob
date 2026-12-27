@@ -157,6 +157,12 @@ export interface WhalibmobWebStore {
 export interface WhalibmobClientOptions {
   /** Authentication folder. Each number gets its own subfolder. Default `~/.waSession`. */
   sessionDir?: string;
+  /**
+   * Where the session's state goes instead of its files, for example a
+   * `RedisBackend`. Without one the client writes files under `sessionDir`.
+   * With one, number re-filing is off and the application owns process exit.
+   */
+  backend?: StorageBackend;
   /** Re-file the session when the server reports the account under a different number. Default `true`. */
   autoFixNumber?: boolean;
   /** Send read receipts for incoming messages. Default `true`. */
@@ -2400,6 +2406,10 @@ export declare function initAuthCreds(phoneNumber: string, opts?: { name?: strin
   simMcc?: string; simMnc?: string; simOperator?: string }): WhalibmobStore;
 export declare function saveStore(store: WhalibmobStore, filePath: string): void;
 export declare function loadStore(filePath: string): WhalibmobStore | null;
+/** Write the account store to a backend's `auth` key. */
+export declare function saveStoreTo(backend: StorageBackend, store: WhalibmobStore): void;
+/** The account store a backend holds under `auth`, or null when it has none. */
+export declare function loadStoreFrom(backend: StorageBackend): WhalibmobStore | null;
 /** A plain object, ready for `JSON.stringify`. */
 export declare function storeToJson(store: WhalibmobStore): Record<string, any>;
 /** Takes the object, not its text: `storeFromJson(JSON.parse(text))`. */
@@ -2643,6 +2653,56 @@ export declare class MemoryBackend implements StorageBackend {
   clear(): void;
 }
 
+/** The parts of an ioredis client a `RedisBackend` uses. */
+export interface RedisLikeClient {
+  scan(cursor: string, ...args: Array<string | number>): Promise<[string, string[]]>;
+  mget(...keys: string[]): Promise<Array<string | null>>;
+  hgetall(key: string): Promise<Record<string, string>>;
+  del(...keys: string[]): Promise<number>;
+  pipeline(): {
+    set(key: string, value: string): any;
+    del(key: string): any;
+    hset(key: string, field: string, value: string): any;
+    hdel(key: string, field: string): any;
+    exec(): Promise<Array<[Error | null, unknown]> | null>;
+  };
+}
+
+export interface RedisBackendOptions {
+  /** An ioredis-compatible client. whalibmob does not depend on one. */
+  redis: RedisLikeClient;
+  /** Every key of this session starts with it, for example `wam:<instance>:`. */
+  prefix: string;
+  /** How long writes are gathered before they go out. Default 250 ms. */
+  flushMs?: number;
+  /** Told when a batch fails to land; it is retried. */
+  onError?: (err: Error) => void;
+}
+
+/**
+ * A session in Redis: read whole into memory when opened, answered from there,
+ * and written back in pipelined batches. Call `flush()` before the process exits.
+ */
+export declare class RedisBackend implements StorageBackend {
+  constructor(opts: RedisBackendOptions);
+  /** Open and load every key Redis already holds under the prefix. */
+  static open(opts: RedisBackendOptions): Promise<RedisBackend>;
+  load(): Promise<number>;
+  read(key: StorageKey): string | null;
+  write(key: StorageKey, value: string): void;
+  remove(key: StorageKey): void;
+  list(prefix?: string): StorageKey[];
+  readonly size: number;
+  /** Whether writes are still waiting to reach Redis. */
+  readonly pending: boolean;
+  /** Wait until everything written so far is in Redis. */
+  flush(): Promise<void>;
+  /** Flush, then stop writing. */
+  close(): Promise<void>;
+  /** Delete every key of this session, in Redis and in memory. */
+  destroy(): Promise<void>;
+}
+
 // ────────────────────────────────────────────────────────────────────────────
 // Device
 // ────────────────────────────────────────────────────────────────────────────
@@ -2801,6 +2861,18 @@ export declare const StoreBackend: {
   isValidKey(key: unknown): boolean;
   /** Throw unless `backend` implements the contract. Returns it when it does. */
   assertBackend<T>(backend: T, what?: string): T;
+};
+
+/**
+ * `whalibmob/lib/store/sessionFs` — the `fs` the session stores write through.
+ * With nothing mounted it is plain `fs`. A session dir mounted on a backend
+ * reads and writes that backend instead of the disk.
+ */
+export declare const SessionFs: {
+  mount(dir: string, backend: StorageBackend, phone: string): unknown;
+  unmount(dir: string): boolean;
+  isMounted(dir: string): boolean;
+  hasMounts(): boolean;
 };
 
 /**

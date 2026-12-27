@@ -10,7 +10,7 @@ const PrimaryLinkQr = require('./lib/PrimaryLinkQr');
 const PrimaryLinkStore = require('./lib/PrimaryLinkStore');
 const PrimaryBootstrap = require('./lib/PrimaryBootstrap');
 const { parseWhatsAppWebPublicProof } = require('./lib/WhatsAppWebProof');
-const { createNewStore, saveStore, loadStore, toSixParts, fromSixParts, storeToJson, storeFromJson } = require('./lib/Store');
+const { createNewStore, saveStore, loadStore, saveStoreTo, loadStoreFrom, toSixParts, fromSixParts, storeToJson, storeFromJson } = require('./lib/Store');
 const { checkIfRegistered, requestSmsCode, verifyCode } = require('./lib/Registration');
 const { SignalProtocol } = require('./lib/signal/SignalProtocol');
 const WAM = require('./lib/WAM');
@@ -93,6 +93,8 @@ const StoreBackend    = require('./lib/store/Backend');
 const { FileBackend }   = require('./lib/store/FileBackend');
 const { MemoryBackend } = require('./lib/store/MemoryBackend');
 const { SqliteBackend } = require('./lib/store/SqliteBackend');
+const { RedisBackend }  = require('./lib/store/RedisBackend');
+const SessionFs         = require('./lib/store/sessionFs');
 const StoreMigrate      = require('./lib/store/migrate');
 const { copySession, compareSessions } = StoreMigrate;
 
@@ -274,6 +276,13 @@ module.exports = {
   // node:sqlite, or better-sqlite3 installed; neither is a dependency, and
   // FileBackend stays the default that needs nothing.
   SqliteBackend,
+  // A session in Redis: loaded into memory when opened, written back in
+  // batches. The Redis client is the caller's; whalibmob does not depend on one.
+  // Hand it to `new WhalibmobClient({ backend })`.
+  RedisBackend,
+  // The fs the session stores write through; `mount(dir, backend, phone)` is
+  // what the client's `backend` option does.
+  SessionFs,
   // Moving a session from one backend to another, and checking that it landed.
   StoreMigrate,
   copySession,
@@ -284,6 +293,8 @@ module.exports = {
   createNewStore,
   saveStore,
   loadStore,
+  saveStoreTo,
+  loadStoreFrom,
   storeToJson,
   storeFromJson,
   toSixParts,
